@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mobility Quiz</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --accent: #4f8ef7;
+    --accent2: #f7c14f;
+    --yes: #4ade80;
+    --no: #f87171;
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --border: #2a2e42;
+    --radius: 12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px; border-bottom: 1px solid var(--border);
+    background: var(--surface); flex-shrink: 0;
+  }
+  .logo { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  .status-pill {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 20px; padding: 5px 14px; font-size: 12px; color: var(--muted);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--yes); box-shadow: 0 0 6px var(--yes); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+
+  /* ── PRESENTER ── */
+  #presenter-view { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  #presenter-view.active { display: flex; }
+
+  .presenter-body { display: grid; grid-template-columns: 260px 1fr; flex: 1; overflow: hidden; }
+
+  .sidebar {
+    background: var(--surface); border-right: 1px solid var(--border);
+    padding: 16px 12px; overflow-y: auto;
+  }
+  .sidebar-title { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; margin-bottom: 10px; padding-left: 8px; }
+  .q-item {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 9px 10px; border-radius: 8px; cursor: pointer;
+    font-size: 12px; color: var(--muted); transition: all .15s; margin-bottom: 2px;
+    border: 1px solid transparent; line-height: 1.35;
+  }
+  .q-item:hover { background: var(--surface2); color: var(--text); }
+  .q-item.active { background: rgba(79,142,247,.12); border-color: rgba(79,142,247,.3); color: var(--accent); }
+  .q-item.answered { color: var(--text); }
+  .q-num {
+    font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 500;
+    background: var(--surface2); border-radius: 4px; padding: 2px 5px;
+    color: var(--muted); flex-shrink: 0; margin-top: 1px;
+  }
+  .q-item.active .q-num { background: rgba(79,142,247,.2); color: var(--accent); }
+
+  .main-panel { flex: 1; display: flex; flex-direction: column; padding: 24px 32px; overflow-y: auto; }
+
+  .q-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; gap: 16px; }
+  .q-type-badge {
+    font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    padding: 4px 10px; border-radius: 5px; flex-shrink: 0; margin-top: 4px;
+  }
+  .badge-presence { background: rgba(79,142,247,.15); color: var(--accent); }
+  .badge-yesno { background: rgba(74,222,128,.12); color: var(--yes); }
+  .badge-numeric { background: rgba(247,193,79,.12); color: var(--accent2); }
+  .q-text { font-size: 26px; font-weight: 700; line-height: 1.25; }
+
+  /* Yes/No layout: bar left, pie right */
+  .yesno-layout { display: grid; grid-template-columns: 1fr 280px; gap: 20px; align-items: stretch; }
+  .chart-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .chart-box canvas { max-height: 300px; }
+  .pie-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  }
+  .pie-box canvas { max-height: 200px; max-width: 200px; }
+  .pie-legend { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .pie-legend-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .pie-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .pie-legend-label { color: var(--muted); }
+  .pie-legend-val { margin-left: auto; font-weight: 700; font-family: 'DM Mono', monospace; }
+
+  /* Numeric dot chart */
+  .num-chart-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 24px 28px;
+    min-height: 260px; position: relative;
+  }
+  .num-chart-box canvas { width: 100% !important; }
+
+  .answer-banner {
+    margin-top: 14px;
+    background: rgba(247,193,79,.1); border: 1px solid rgba(247,193,79,.35);
+    border-radius: var(--radius); padding: 14px 22px;
+    display: flex; align-items: center; gap: 16px;
+    animation: fadeIn .4s ease;
+  }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  .answer-banner .a-label { font-size: 11px; color: var(--accent2); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; }
+  .answer-banner .a-value { font-size: 24px; font-weight: 800; color: var(--accent2); font-family: 'DM Mono', monospace; }
+  .answer-banner .a-unit { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .dist-stats { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+  .stat-box {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 16px; flex: 1; min-width: 100px;
+  }
+  .stat-box .s-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+  .stat-box .s-value { font-size: 18px; font-weight: 700; font-family: 'DM Mono', monospace; color: var(--text); }
+  .stat-box.highlight .s-value { color: var(--accent2); }
+
+  .vote-count { text-align: center; margin: 20px 0; }
+  .vote-number { font-size: 80px; font-weight: 900; font-family: 'DM Mono', monospace; color: var(--accent); line-height: 1; }
+  .vote-label { font-size: 14px; color: var(--muted); margin-top: 4px; }
+
+  .controls {
+    display: flex; gap: 10px; align-items: center; margin-top: 20px; padding-top: 18px;
+    border-top: 1px solid var(--border); flex-wrap: wrap;
+  }
+  .btn {
+    padding: 10px 20px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    cursor: pointer; border: none; transition: all .15s; font-family: 'Inter', sans-serif;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #3a7aef; }
+  .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: var(--border); }
+  .btn-danger { background: rgba(248,113,113,.12); color: var(--no); border: 1px solid rgba(248,113,113,.25); }
+  .btn-danger:hover { background: rgba(248,113,113,.22); }
+  .btn-answer { background: rgba(247,193,79,.15); color: var(--accent2); border: 1px solid rgba(247,193,79,.35); font-size: 13px; }
+  .btn-answer:hover { background: rgba(247,193,79,.28); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  .resp-counter {
+    margin-left: auto; font-size: 12px; color: var(--muted);
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 12px; font-family: 'DM Mono', monospace;
+  }
+  .resp-counter span { color: var(--text); font-weight: 600; }
+
+  /* ── PARTICIPANT ── */
+  #participant-view { display: none; flex: 1; flex-direction: column; }
+  #participant-view.active { display: flex; }
+  .participant-body { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px 20px; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 36px 32px; max-width: 500px; width: 100%; text-align: center;
+  }
+  .q-step { font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 14px; }
+  .card-q { font-size: 20px; font-weight: 700; line-height: 1.35; margin-bottom: 28px; }
+
+  .yesno-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .yn-btn {
+    padding: 22px 16px; border-radius: 10px; font-size: 20px; font-weight: 700;
+    cursor: pointer; border: 2px solid transparent; transition: all .15s; font-family: 'Inter', sans-serif;
+  }
+  .yn-btn.yes-btn { background: rgba(74,222,128,.1); border-color: rgba(74,222,128,.25); color: var(--yes); }
+  .yn-btn.yes-btn:hover { background: rgba(74,222,128,.22); border-color: var(--yes); }
+  .yn-btn.no-btn { background: rgba(248,113,113,.1); border-color: rgba(248,113,113,.25); color: var(--no); }
+  .yn-btn.no-btn:hover { background: rgba(248,113,113,.22); border-color: var(--no); }
+
+  .num-input-wrap { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .num-input {
+    width: 100%; padding: 15px 18px; font-size: 22px; font-weight: 600;
+    background: var(--surface2); border: 2px solid var(--border); border-radius: 10px;
+    color: var(--text); text-align: center; font-family: 'DM Mono', monospace;
+    transition: border-color .15s; outline: none;
+  }
+  .num-input:focus { border-color: var(--accent); }
+  .num-hint { font-size: 12px; color: var(--muted); }
+  .submit-btn {
+    width: 100%; padding: 15px; border-radius: 10px; font-size: 15px; font-weight: 700;
+    background: var(--accent); color: #fff; border: none; cursor: pointer;
+    font-family: 'Inter', sans-serif; transition: background .15s;
+  }
+  .submit-btn:hover { background: #3a7aef; }
+
+  .presence-btn {
+    width: 100%; padding: 20px; border-radius: 12px; font-size: 18px; font-weight: 700;
+    background: rgba(79,142,247,.12); color: var(--accent); border: 2px solid rgba(79,142,247,.3);
+    cursor: pointer; font-family: 'Inter', sans-serif; transition: all .15s;
+  }
+  .presence-btn:hover { background: rgba(79,142,247,.22); border-color: var(--accent); }
+
+  .submitted-msg { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--yes); }
+  .submitted-msg .icon { font-size: 44px; }
+  .submitted-msg .txt { font-size: 17px; font-weight: 600; }
+  .submitted-msg .sub { font-size: 13px; color: var(--muted); }
+
+  .waiting-msg { color: var(--muted); font-size: 15px; text-align: center; padding: 40px; }
+  .waiting-msg .big { font-size: 40px; margin-bottom: 12px; }
+
+  /* ── LANDING ── */
+  #landing-view { display: none; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 20px; padding: 40px; }
+  #landing-view.active { display: flex; }
+  .landing-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 44px; max-width: 420px; width: 100%; text-align: center; }
+  .landing-title { font-size: 26px; font-weight: 800; margin-bottom: 8px; }
+  .landing-sub { color: var(--muted); font-size: 14px; margin-bottom: 28px; line-height: 1.55; }
+  .landing-btn { width: 100%; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; border: none; font-family: 'Inter', sans-serif; transition: all .15s; margin-bottom: 10px; }
+  .landing-btn.participant { background: var(--accent); color: #fff; }
+  .landing-btn.participant:hover { background: #3a7aef; }
+  .landing-btn.presenter { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .landing-btn.presenter:hover { background: var(--border); }
+  .landing-note { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  .empty-chart { color: var(--muted); font-size: 14px; text-align: center; padding: 40px 20px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">🚗 Mobility Quiz</div>
+  <div class="status-pill">
+    <div class="dot" id="conn-dot"></div>
+    <span id="conn-label">Connecting…</span>
+  </div>
+</div>
+
+<!-- LANDING -->
+<div id="landing-view">
+  <div class="landing-card">
+    <div class="landing-title">Mobility Quiz</div>
+    <div class="landing-sub">Join as a participant to vote, or open the presenter view to run the session.</div>
+    <button class="landing-btn participant" onclick="enterAs('participant')">🙋 I'm a Participant</button>
+    <button class="landing-btn presenter" onclick="enterAs('presenter')">📊 Presenter View</button>
+    <div class="landing-note">Share this page's URL with participants after clicking Presenter View.</div>
+  </div>
+</div>
+
+<!-- PARTICIPANT -->
+<div id="participant-view">
+  <div class="participant-body">
+    <div id="p-content"></div>
+  </div>
+</div>
+
+<!-- PRESENTER -->
+<div id="presenter-view">
+  <div class="presenter-body">
+    <div class="sidebar">
+      <div class="sidebar-title">Questions</div>
+      <div id="q-list"></div>
+    </div>
+    <div class="main-panel">
+      <div id="presenter-content"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  QUIZ DATA
+// ═══════════════════════════════════════════
+const QUESTIONS = [
+  { id: 0,  type: 'presence', text: 'Welcome! Tap the button to join the session.' },
+  { id: 1,  type: 'yesno',   text: 'Who has a driving licence?' },
+  { id: 2,  type: 'yesno',   text: 'Who is a regular driver?' },
+  { id: 3,  type: 'yesno',   text: 'Who owns a car?' },
+  { id: 4,  type: 'yesno',   text: 'Who has an EV?' },
+  { id: 5,  type: 'yesno',   text: 'Who has used Uber?' },
+  { id: 6,  type: 'yesno',   text: 'Who has been inside a Chinese car (e.g. BYD)?' },
+  { id: 7,  type: 'yesno',   text: 'Who has been inside a Volvo?' },
+  { id: 8,  type: 'yesno',   text: 'Who has been inside a robotaxi?' },
+  { id: 9,  type: 'yesno',   text: 'Who wants to use a robotaxi?' },
+  { id: 10, type: 'yesno',   text: 'Who knows someone who works in automotive or mobility?' },
+  { id: 11, type: 'numeric', text: 'What is the average number of cars per household in France?', answer: 1.3,         unit: 'cars / household' },
+  { id: 12, type: 'numeric', text: 'How many cars are sold in France each year?',                  answer: 1700000,      unit: 'cars / year',    format: 'M' },
+  { id: 13, type: 'numeric', text: 'How many cars are sold in the world each year?',               answer: 71000000,     unit: 'cars / year',    format: 'M' },
+  { id: 14, type: 'numeric', text: 'How large is the car park in France (2025)?',                  answer: 39000000,     unit: 'cars',           format: 'M' },
+  { id: 15, type: 'numeric', text: 'How large is the car park in the world (2025)?',               answer: 1600000000,   unit: 'cars',           format: 'B' },
+  { id: 16, type: 'numeric', text: 'What is the average age of a new car buyer in France?',        answer: 55,           unit: 'years old' },
+];
+
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+let role = null;
+let myId = 'u_' + Math.random().toString(36).slice(2, 9);
+let ws = null;
+let currentQ = 0;
+let responses = {};   // { qId: { userId: value } }
+let myVotes = {};
+let activeQ = 0;
+let roomId = null;
+let connected = false;
+let msgQueue = [];
+let presenterBarChart = null;
+let presenterPieChart = null;
+let presenterNumChart = null;
+let answerRevealed = false; // per question reveal state
+
+// ═══════════════════════════════════════════
+//  WEBSOCKET
+// ═══════════════════════════════════════════
+function getRoomId() {
+  const hash = window.location.hash.replace('#', '');
+  const params = new URLSearchParams(hash.replace(/^[^?]*\?/, ''));
+  return params.has('room') ? params.get('room') : null;
+}
+
+function connectWS() {
+  const url = `wss://socketsbay.com/wss/v2/1/${roomId}/`;
+  ws = new WebSocket(url);
+  ws.onopen = () => {
+    connected = true;
+    setConnStatus(true);
+    msgQueue.forEach(m => ws.send(JSON.stringify(m)));
+    msgQueue = [];
+    send({ type: 'hello', from: myId, role });
+    if (role === 'participant') send({ type: 'request_state', from: myId });
+  };
+  ws.onmessage = (e) => { try { handleMessage(JSON.parse(e.data)); } catch(err) {} };
+  ws.onclose = () => { connected = false; setConnStatus(false); setTimeout(connectWS, 3000); };
+  ws.onerror = () => ws.close();
+}
+
+function send(msg) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  else msgQueue.push(msg);
+}
+
+function setConnStatus(ok) {
+  document.getElementById('conn-dot').className = 'dot' + (ok ? ' live' : '');
+  document.getElementById('conn-label').textContent = ok ? 'Live' : 'Reconnecting…';
+}
+
+// ═══════════════════════════════════════════
+//  MESSAGE HANDLING
+// ═══════════════════════════════════════════
+function handleMessage(msg) {
+  if (msg.from === myId) return;
+
+  if (role === 'presenter') {
+    if (msg.type === 'request_state') send({ type: 'state', from: myId, activeQ, responses });
+    if (msg.type === 'vote') {
+      if (!responses[msg.qId]) responses[msg.qId] = {};
+      responses[msg.qId][msg.userId] = msg.value;
+      refreshPresenterCharts();
+      updateSidebar();
+    }
+  }
+
+  if (role === 'participant') {
+    if (msg.type === 'state') { activeQ = msg.activeQ; responses = msg.responses || {}; renderParticipant(); }
+    if (msg.type === 'next_q') { activeQ = msg.qId; renderParticipant(); }
+    if (msg.type === 'reset') { responses = {}; myVotes = {}; activeQ = 0; renderParticipant(); }
+  }
+}
+
+// ═══════════════════════════════════════════
+//  ENTRY
+// ═══════════════════════════════════════════
+function enterAs(r) {
+  role = r;
+  if (role === 'presenter') {
+    roomId = Math.random().toString(36).slice(2, 9);
+    history.replaceState(null, '', '#room=' + roomId);
+  } else {
+    roomId = getRoomId();
+    if (!roomId) { alert('No room found. Please use the link provided by your presenter.'); return; }
+  }
+  document.getElementById('landing-view').classList.remove('active');
+  if (role === 'presenter') {
+    document.getElementById('presenter-view').classList.add('active');
+    buildSidebar();
+    showPresenterQ(0);
+  } else {
+    document.getElementById('participant-view').classList.add('active');
+    renderParticipant();
+  }
+  connectWS();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const hash = window.location.hash.replace('#', '');
+  if (hash.startsWith('room=')) {
+    roomId = hash.replace('room=', '');
+    role = 'participant';
+    document.getElementById('landing-view').classList.remove('active');
+    document.getElementById('participant-view').classList.add('active');
+    renderParticipant();
+    connectWS();
+  } else {
+    document.getElementById('landing-view').classList.add('active');
+  }
+});
+
+// ═══════════════════════════════════════════
+//  PRESENTER — SIDEBAR
+// ═══════════════════════════════════════════
+function buildSidebar() {
+  const list = document.getElementById('q-list');
+  list.innerHTML = '';
+  QUESTIONS.forEach(q => {
+    const div = document.createElement('div');
+    div.className = 'q-item' + (q.id === 0 ? ' active' : '');
+    div.id = 'qitem-' + q.id;
+    const label = q.id === 0 ? 'Check-in' : q.text.slice(0, 40) + (q.text.length > 40 ? '…' : '');
+    const num = q.id === 0 ? '—' : 'Q' + q.id;
+    div.innerHTML = `<span class="q-num">${num}</span><span>${label}</span>`;
+    div.onclick = () => showPresenterQ(q.id);
+    list.appendChild(div);
+  });
+}
+
+function updateSidebar() {
+  QUESTIONS.forEach(q => {
+    const el = document.getElementById('qitem-' + q.id);
+    if (!el) return;
+    el.className = 'q-item'
+      + (q.id === currentQ ? ' active' : '')
+      + (responses[q.id] && Object.keys(responses[q.id]).length > 0 ? ' answered' : '');
+  });
+}
+
+// ═══════════════════════════════════════════
+//  PRESENTER — SHOW QUESTION
+// ═══════════════════════════════════════════
+function destroyCharts() {
+  if (presenterBarChart) { presenterBarChart.destroy(); presenterBarChart = null; }
+  if (presenterPieChart) { presenterPieChart.destroy(); presenterPieChart = null; }
+  if (presenterNumChart) { presenterNumChart.destroy(); presenterNumChart = null; }
+}
+
+function showPresenterQ(qId) {
+  currentQ = qId;
+  answerRevealed = false;
+  updateSidebar();
+  destroyCharts();
+  const q = QUESTIONS[qId];
+  const panel = document.getElementById('presenter-content');
+  const votes = responses[q.id] || {};
+  const voteCount = Object.keys(votes).length;
+
+  const badgeClass = q.type === 'presence' ? 'badge-presence' : q.type === 'yesno' ? 'badge-yesno' : 'badge-numeric';
+  const badgeText  = q.type === 'presence' ? 'Check-in'       : q.type === 'yesno' ? 'Yes / No'    : 'Numeric';
+
+  // ── PRESENCE ──
+  if (q.type === 'presence') {
+    panel.innerHTML = `
+      <div class="q-header">
+        <div class="q-text">👋 Welcome everyone!</div>
+        <span class="q-type-badge ${badgeClass}">${badgeText}</span>
+      </div>
+      <div class="vote-count">
+        <div class="vote-number" id="presence-count">${voteCount}</div>
+        <div class="vote-label">participants joined</div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-primary" onclick="presenterNext()">Next Question →</button>
+        <button class="btn btn-danger" onclick="presenterReset()">Reset All</button>
+        <div class="resp-counter">Room: <span>${roomId}</span></div>
+      </div>`;
+    return;
+  }
+
+  // ── YES / NO ──
+  if (q.type === 'yesno') {
+    const yesCount = Object.values(votes).filter(v => v === 'yes').length;
+    const noCount  = Object.values(votes).filter(v => v === 'no').length;
+    const total    = yesCount + noCount;
+    const yesPct   = total ? Math.round(yesCount / total * 100) : 0;
+    const noPct    = total ? Math.round(noCount  / total * 100) : 0;
+
+    panel.innerHTML = `
+      <div class="q-header">
+        <div class="q-text">${q.text}</div>
+        <span class="q-type-badge ${badgeClass}">${badgeText}</span>
+      </div>
+      <div class="yesno-layout">
+        <div class="chart-box"><canvas id="bar-chart"></canvas></div>
+        <div class="pie-box">
+          <canvas id="pie-chart"></canvas>
+          <div class="pie-legend">
+            <div class="pie-legend-item">
+              <div class="pie-dot" style="background:var(--yes)"></div>
+              <span class="pie-legend-label">Yes</span>
+              <span class="pie-legend-val" id="yes-pct">${yesPct}%</span>
+            </div>
+            <div class="pie-legend-item">
+              <div class="pie-dot" style="background:var(--no)"></div>
+              <span class="pie-legend-label">No</span>
+              <span class="pie-legend-val" id="no-pct">${noPct}%</span>
+            </div>
+            <div class="pie-legend-item" style="margin-top:4px;border-top:1px solid var(--border);padding-top:8px;">
+              <span class="pie-legend-label">Responses</span>
+              <span class="pie-legend-val" id="total-resp">${total}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-secondary" onclick="showPresenterQ(${Math.max(0, qId-1)})">← Prev</button>
+        <button class="btn btn-primary" onclick="presenterNext()">Next →</button>
+        <button class="btn btn-danger" onclick="presenterReset()">Reset All</button>
+        <div class="resp-counter">Responses: <span id="live-resp">${total}</span></div>
+      </div>`;
+
+    // Bar chart
+    presenterBarChart = new Chart(document.getElementById('bar-chart').getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: ['Yes ✅', 'No ❌'],
+        datasets: [{
+          data: [yesCount, noCount],
+          backgroundColor: ['rgba(74,222,128,0.7)', 'rgba(248,113,113,0.7)'],
+          borderColor: ['#4ade80', '#f87171'],
+          borderWidth: 2, borderRadius: 8,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: true,
+        animation: { duration: 500 },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: (c) => { const t = yesCount+noCount; return `${c.raw} (${t?Math.round(c.raw/t*100):0}%)`; } } }
+        },
+        scales: {
+          y: { beginAtZero: true, ticks: { color: '#6b7280', precision: 0 }, grid: { color: 'rgba(255,255,255,0.05)' } },
+          x: { ticks: { color: '#e8eaf0', font: { size: 15, weight: '700' } }, grid: { display: false } }
+        }
+      }
+    });
+
+    // Pie chart
+    presenterPieChart = new Chart(document.getElementById('pie-chart').getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Yes', 'No'],
+        datasets: [{
+          data: total > 0 ? [yesCount, noCount] : [1, 1],
+          backgroundColor: total > 0
+            ? ['rgba(74,222,128,0.75)', 'rgba(248,113,113,0.75)']
+            : ['rgba(74,222,128,0.15)', 'rgba(248,113,113,0.15)'],
+          borderColor: total > 0 ? ['#4ade80','#f87171'] : ['#2a2e42','#2a2e42'],
+          borderWidth: 2,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: true,
+        animation: { duration: 500 },
+        cutout: '60%',
+        plugins: { legend: { display: false }, tooltip: { enabled: total > 0 } }
+      }
+    });
+    return;
+  }
+
+  // ── NUMERIC ──
+  if (q.type === 'numeric') {
+    const vals = Object.values(votes).map(Number).filter(v => !isNaN(v));
+    const avg    = vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : null;
+    const median = vals.length ? (() => { const s=[...vals].sort((a,b)=>a-b); const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; })() : null;
+
+    panel.innerHTML = `
+      <div class="q-header">
+        <div class="q-text">${q.text}</div>
+        <span class="q-type-badge ${badgeClass}">${badgeText}</span>
+      </div>
+      <div class="num-chart-box" id="num-chart-container">
+        <canvas id="num-chart"></canvas>
+      </div>
+      <div id="answer-slot"></div>
+      <div class="dist-stats">
+        <div class="stat-box"><div class="s-label">Responses</div><div class="s-value" id="s-resp">${vals.length}</div></div>
+        <div class="stat-box"><div class="s-label">Average</div><div class="s-value" id="s-avg">${avg !== null ? formatNum(avg, q.format) : '—'}</div></div>
+        <div class="stat-box"><div class="s-label">Median</div><div class="s-value" id="s-med">${median !== null ? formatNum(median, q.format) : '—'}</div></div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-secondary" onclick="showPresenterQ(${Math.max(0, qId-1)})">← Prev</button>
+        <button class="btn btn-answer" id="reveal-btn" onclick="revealAnswer(${q.id})">🎯 Answer</button>
+        <button class="btn btn-primary" onclick="presenterNext()">Next →</button>
+        <button class="btn btn-danger" onclick="presenterReset()">Reset All</button>
+        <div class="resp-counter">Responses: <span id="live-resp">${vals.length}</span></div>
+      </div>`;
+
+    drawNumericChart(vals, q, false);
+    return;
+  }
+}
+
+// ═══════════════════════════════════════════
+//  REVEAL ANSWER (numeric questions)
+// ═══════════════════════════════════════════
+function revealAnswer(qId) {
+  answerRevealed = true;
+  const q = QUESTIONS[qId];
+  const slot = document.getElementById('answer-slot');
+  if (slot) {
+    slot.innerHTML = `
+      <div class="answer-banner">
+        <div>
+          <div class="a-label">✓ Correct Answer</div>
+          <div class="a-value">${formatNum(q.answer, q.format)}</div>
+          <div class="a-unit">${q.unit}</div>
+        </div>
+      </div>`;
+  }
+  const btn = document.getElementById('reveal-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '✓ Answer shown'; }
+
+  // Redraw chart with answer marker visible
+  const votes = responses[q.id] || {};
+  const vals = Object.values(votes).map(Number).filter(v => !isNaN(v));
+  if (presenterNumChart) { presenterNumChart.destroy(); presenterNumChart = null; }
+  drawNumericChart(vals, q, true);
+}
+
+// ═══════════════════════════════════════════
+//  NUMERIC DOT CHART
+// ═══════════════════════════════════════════
+function drawNumericChart(vals, q, showAnswer) {
+  const container = document.getElementById('num-chart-container');
+  if (!container) return;
+
+  if (vals.length === 0) {
+    container.innerHTML = '<div class="empty-chart">⏳ Waiting for responses…</div>';
+    return;
+  }
+
+  // Ensure canvas exists
+  if (!document.getElementById('num-chart')) {
+    container.innerHTML = '<canvas id="num-chart"></canvas>';
+  }
+
+  const ctx = document.getElementById('num-chart');
+  if (!ctx) return;
+
+  // Stack dots with same value
+  const tempCounts = {};
+  const points = vals.map(v => {
+    tempCounts[v] = (tempCounts[v] || 0);
+    const pt = { x: v, y: tempCounts[v] + 0.5 };
+    tempCounts[v]++;
+    return pt;
+  });
+
+  const datasets = [
+    {
+      label: 'Responses',
+      data: points,
+      backgroundColor: 'rgba(79,142,247,0.75)',
+      borderColor: '#4f8ef7',
+      borderWidth: 2,
+      pointRadius: 11,
+      pointHoverRadius: 14,
+    }
+  ];
+
+  if (showAnswer) {
+    datasets.push({
+      label: '✓ Correct answer',
+      data: [{ x: q.answer, y: -0.6 }],
+      backgroundColor: 'rgba(247,193,79,0.85)',
+      borderColor: '#f7c14f',
+      borderWidth: 3,
+      pointRadius: 14,
+      pointStyle: 'triangle',
+      pointHoverRadius: 17,
+    });
+  }
+
+  presenterNumChart = new Chart(ctx, {
+    type: 'scatter',
+    data: { datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 400 },
+      plugins: {
+        legend: { display: showAnswer, labels: { color: '#9ca3af', font: { size: 12 } } },
+        tooltip: {
+          callbacks: {
+            label: (c) => {
+              if (c.datasetIndex === 1) return `Answer: ${formatNum(q.answer, q.format)} ${q.unit}`;
+              return `${formatNum(c.raw.x, q.format)} ${q.unit}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: q.unit, color: '#6b7280', font: { size: 12 } },
+          ticks: { color: '#6b7280', callback: v => formatNum(v, q.format) },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: { display: false, min: -1.2 }
+      }
+    }
+  });
+
+  // Fix canvas height
+  ctx.parentElement.style.height = '220px';
+}
+
+// ═══════════════════════════════════════════
+//  LIVE REFRESH (called on new vote)
+// ═══════════════════════════════════════════
+function refreshPresenterCharts() {
+  const q = QUESTIONS[currentQ];
+  if (!q) return;
+  const votes = responses[q.id] || {};
+
+  if (q.type === 'presence') {
+    const el = document.getElementById('presence-count');
+    if (el) el.textContent = Object.keys(votes).length;
+    return;
+  }
+
+  if (q.type === 'yesno') {
+    const yesCount = Object.values(votes).filter(v => v === 'yes').length;
+    const noCount  = Object.values(votes).filter(v => v === 'no').length;
+    const total    = yesCount + noCount;
+    const yesPct   = total ? Math.round(yesCount / total * 100) : 0;
+    const noPct    = total ? Math.round(noCount  / total * 100) : 0;
+
+    // Update bar
+    if (presenterBarChart) {
+      presenterBarChart.data.datasets[0].data = [yesCount, noCount];
+      presenterBarChart.update('active');
+    }
+    // Update pie
+    if (presenterPieChart) {
+      if (total > 0) {
+        presenterPieChart.data.datasets[0].data = [yesCount, noCount];
+        presenterPieChart.data.datasets[0].backgroundColor = ['rgba(74,222,128,0.75)','rgba(248,113,113,0.75)'];
+        presenterPieChart.data.datasets[0].borderColor = ['#4ade80','#f87171'];
+      }
+      presenterPieChart.update('active');
+    }
+    // Update legend text
+    const yp = document.getElementById('yes-pct'); if (yp) yp.textContent = yesPct + '%';
+    const np = document.getElementById('no-pct');  if (np) np.textContent = noPct  + '%';
+    const tr = document.getElementById('total-resp'); if (tr) tr.textContent = total;
+    const lr = document.getElementById('live-resp');  if (lr) lr.textContent = total;
+    return;
+  }
+
+  if (q.type === 'numeric') {
+    const vals   = Object.values(votes).map(Number).filter(v => !isNaN(v));
+    const avg    = vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : null;
+    const median = vals.length ? (() => { const s=[...vals].sort((a,b)=>a-b); const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; })() : null;
+
+    const sr = document.getElementById('s-resp'); if (sr) sr.textContent = vals.length;
+    const sa = document.getElementById('s-avg');  if (sa) sa.textContent = avg !== null ? formatNum(avg, q.format) : '—';
+    const sm = document.getElementById('s-med');  if (sm) sm.textContent = median !== null ? formatNum(median, q.format) : '—';
+    const lr = document.getElementById('live-resp'); if (lr) lr.textContent = vals.length;
+
+    if (presenterNumChart) { presenterNumChart.destroy(); presenterNumChart = null; }
+    drawNumericChart(vals, q, answerRevealed);
+  }
+}
+
+// ═══════════════════════════════════════════
+//  CONTROLS
+// ═══════════════════════════════════════════
+function presenterNext() {
+  const nextId = Math.min(currentQ + 1, QUESTIONS.length - 1);
+  currentQ = nextId; activeQ = nextId;
+  send({ type: 'next_q', from: myId, qId: nextId });
+  showPresenterQ(nextId);
+}
+
+function presenterReset() {
+  if (!confirm('Reset all responses and go back to Q0?')) return;
+  responses = {}; activeQ = 0; currentQ = 0; answerRevealed = false;
+  send({ type: 'reset', from: myId });
+  buildSidebar();
+  showPresenterQ(0);
+}
+
+// ═══════════════════════════════════════════
+//  PARTICIPANT
+// ═══════════════════════════════════════════
+function renderParticipant() {
+  const container = document.getElementById('p-content');
+  const q = QUESTIONS[activeQ];
+  if (!q) { container.innerHTML = `<div class="waiting-msg"><div class="big">⏳</div>Waiting for the presenter…</div>`; return; }
+
+  if (myVotes[q.id] !== undefined) {
+    container.innerHTML = `<div class="card"><div class="submitted-msg"><div class="icon">✅</div><div class="txt">Answer submitted!</div><div class="sub">Waiting for the next question…</div></div></div>`;
+    return;
+  }
+
+  if (q.type === 'presence') {
+    container.innerHTML = `<div class="card"><div class="q-step">Check-in</div><div class="card-q">👋 Welcome to the Mobility Quiz!</div><button class="presence-btn" onclick="submitVote(0,'present')">I'm here! 🙋</button></div>`;
+    return;
+  }
+
+  if (q.type === 'yesno') {
+    container.innerHTML = `
+      <div class="card">
+        <div class="q-step">Question ${q.id} of ${QUESTIONS.length - 1}</div>
+        <div class="card-q">${q.text}</div>
+        <div class="yesno-btns">
+          <button class="yn-btn yes-btn" onclick="submitVote(${q.id},'yes')">✅ Yes</button>
+          <button class="yn-btn no-btn"  onclick="submitVote(${q.id},'no')">❌ No</button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (q.type === 'numeric') {
+    container.innerHTML = `
+      <div class="card">
+        <div class="q-step">Question ${q.id} of ${QUESTIONS.length - 1}</div>
+        <div class="card-q">${q.text}</div>
+        <div class="num-input-wrap">
+          <div class="num-hint">Enter your best guess (${q.unit})</div>
+          <input class="num-input" id="num-ans" type="number" placeholder="Your answer…" step="any" />
+          <button class="submit-btn" onclick="submitNumeric(${q.id})">Submit →</button>
+        </div>
+      </div>`;
+    document.getElementById('num-ans').addEventListener('keydown', e => { if (e.key === 'Enter') submitNumeric(q.id); });
+  }
+}
+
+function submitVote(qId, value) {
+  myVotes[qId] = value;
+  if (!responses[qId]) responses[qId] = {};
+  responses[qId][myId] = value;
+  send({ type: 'vote', from: myId, userId: myId, qId, value });
+  renderParticipant();
+}
+
+function submitNumeric(qId) {
+  const inp = document.getElementById('num-ans');
+  const val = parseFloat(inp.value);
+  if (isNaN(val)) { inp.style.borderColor = 'var(--no)'; return; }
+  submitVote(qId, val);
+}
+
+// ═══════════════════════════════════════════
+//  FORMATTING
+// ═══════════════════════════════════════════
+function formatNum(n, fmt) {
+  if (fmt === 'B') return (n / 1e9).toLocaleString('fr-FR', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' B';
+  if (fmt === 'M') return (n / 1e6).toLocaleString('fr-FR', {minimumFractionDigits:1, maximumFractionDigits:1}) + ' M';
+  if (Number.isInteger(n)) return n.toLocaleString('fr-FR');
+  return n.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+</script>
+</body>
+</html>
